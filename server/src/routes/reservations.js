@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import Reservation from "../models/Reservation.js";
 import Room from "../models/Room.js";
 import { allow, FRONT } from "../middleware/auth.js";
-import { ah, badRequest } from "../utils/http.js";
+import { ah, badRequest, notFound } from "../utils/http.js";
 import { todayStr, addDays, isDateStr } from "../utils/dates.js";
 import { ACTIVE_RES_STATUSES } from "../config/constants.js";
 import { nextInvoiceNo } from "../models/Counter.js";
@@ -130,12 +130,13 @@ r.post("/:id/folio/:lineId/void", ah(async (req, res) => res.json(await svc.void
 
 // Issues (or returns the existing) invoice number for printing.
 r.post("/:id/invoice", ah(async (req, res) => {
-  const resv = await Reservation.findById(req.params.id);
-  if (!resv) throw badRequest("Reservation not found");
+  // Atomic: only the first request sets the number, so two clicks can't issue two invoices.
+  const resv = await Reservation.findById(req.params.id).select("invoiceNo guestName confirmationNo").lean();
+  if (!resv) throw notFound("Reservation");
   if (!resv.invoiceNo) {
-    resv.invoiceNo = await nextInvoiceNo();
-    await resv.save();
-    await req.audit(`Invoice ${resv.invoiceNo} issued for ${resv.guestName}`, "payment", resv.confirmationNo);
+    const invoiceNo = await nextInvoiceNo();
+    const set = await Reservation.updateOne({ _id: resv._id, invoiceNo: { $in: [null, ""] } }, { $set: { invoiceNo }, $inc: { __v: 1 } });
+    if (set.modifiedCount) await req.audit(`Invoice ${invoiceNo} issued for ${resv.guestName}`, "payment", resv.confirmationNo);
   }
   res.json(await svc.loadReservation(resv._id));
 }));

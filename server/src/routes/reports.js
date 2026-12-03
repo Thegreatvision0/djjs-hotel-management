@@ -7,6 +7,7 @@ import { AuditLog, NightAudit } from "../models/Operations.js";
 import { allow, ADMIN } from "../middleware/auth.js";
 import { ah, parse, conflict, round2 } from "../utils/http.js";
 import { todayStr, addDays, isDateStr, nightsBetween, enumerateDates } from "../utils/dates.js";
+import { retrying } from "../services/reservationService.js";
 
 const r = Router();
 r.use(allow(ADMIN));
@@ -218,28 +219,30 @@ r.post("/night-audit", ah(async (req, res) => {
   const opts = parse(z.object({ markNoShows: z.boolean().default(true), cancelExpiredHolds: z.boolean().default(true) }), req.body || {});
   const p = await auditPreview();
   if (p.alreadyRun) throw conflict(`Night audit for ${p.businessDate} has already been run.`);
+  // Claim the business date first (unique index): a second, simultaneous run stops here
+  // instead of processing the same bookings twice.
+  const run = await NightAudit.create({ businessDate: p.businessDate, runBy: req.user.name, summary: { status: "running" } })
+    .catch((err) => { throw err?.code === 11000 ? conflict(`Night audit for ${p.businessDate} has already been run.`) : err; });
   const now = new Date();
+  // Each booking is re-read and re-checked (it may have changed since the preview); version
+  // conflicts with a simultaneous edit are retried.
+  const close = retrying(async (id, status, voidReason, cancelReason) => {
+    const res2 = await Reservation.findById(id);
+    if (!res2 || !["Confirmed", "On Hold"].includes(res2.status)) return false;
+    res2.folio.forEach((l) => { if (l.kind === "charge" && !l.voided) Object.assign(l, { voided: true, voidReason, voidedBy: "Night Audit", voidedAt: now }); });
+    res2.status = status;
+    res2.cancelledAt = now;
+    if (cancelReason) res2.cancelReason = cancelReason;
+    await res2.save();
+    return true;
+  });
   let noShows = 0;
   let holds = 0;
-  for (const m of opts.markNoShows ? p.missedArrivals : []) {
-    const res2 = await Reservation.findById(m._id);
-    res2.folio.forEach((l) => { if (l.kind === "charge" && !l.voided) Object.assign(l, { voided: true, voidReason: "No show (night audit)", voidedBy: "Night Audit", voidedAt: now }); });
-    res2.status = "No Show";
-    res2.cancelledAt = now;
-    await res2.save();
-    noShows++;
-  }
-  for (const h of opts.cancelExpiredHolds ? p.expiredHolds : []) {
-    const res2 = await Reservation.findById(h._id);
-    res2.folio.forEach((l) => { if (l.kind === "charge" && !l.voided) Object.assign(l, { voided: true, voidReason: "Hold expired", voidedBy: "Night Audit", voidedAt: now }); });
-    res2.status = "Cancelled";
-    res2.cancelledAt = now;
-    res2.cancelReason = "Hold expired (night audit)";
-    await res2.save();
-    holds++;
-  }
+  for (const m of opts.markNoShows ? p.missedArrivals : []) if (await close(m._id, "No Show", "No show (night audit)")) noShows++;
+  for (const h of opts.cancelExpiredHolds ? p.expiredHolds : []) if (await close(h._id, "Cancelled", "Hold expired", "Hold expired (night audit)")) holds++;
   const summary = { inHouse: p.inHouse, noShows, holdsCancelled: holds, overstays: p.overstays.length, dueOut: p.dueOut.length };
-  await NightAudit.create({ businessDate: p.businessDate, runBy: req.user.name, summary });
+  run.summary = summary;
+  await run.save();
   req.audit(`Night audit ${p.businessDate}: ${noShows} no-show(s), ${holds} expired hold(s) cancelled, ${p.overstays.length} overstay(s) flagged`, "audit");
   res.json({ summary, preview: await auditPreview() });
 }));

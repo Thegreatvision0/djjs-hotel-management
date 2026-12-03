@@ -214,7 +214,7 @@ export default function PosPage() {
               <tbody>
                 {orders.items.map((o) => (
                   <tr key={o._id} onClick={() => setDetailId(o._id)} className="cursor-pointer hover:bg-gold-50/40" title="Open order details">
-                    <td className="font-mono text-xs">{o.orderNo}<span className="block font-sans text-[11px] text-slate-400">{relTime(o.createdAt)}</span></td>
+                    <td className="font-mono text-xs">{o.orderNo}<span className="block font-sans text-[11px] text-slate-500">{relTime(o.createdAt)}</span></td>
                     <td>{o.reservation ? <span>Room {o.roomLabel}<span className="block text-xs text-slate-500">{o.guestName}</span></span> : `Table ${o.table}`}</td>
                     <td className="hidden max-w-[320px] text-[13px] text-slate-600 md:table-cell">{o.items.map((i) => `${i.qty}× ${i.name}`).join(", ")}</td>
                     <td className="text-right font-medium">{inr(o.total)}<div className="mt-1 sm:hidden"><Badge className={STATUS_TONE[o.status]}>{o.status}</Badge></div></td>

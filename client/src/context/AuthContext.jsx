@@ -14,16 +14,23 @@ export function AuthProvider({ children }) {
     api.get("/auth/me").then((d) => setUser(d.user)).catch(() => tokenStore.clear()).finally(() => setReady(true));
   }, []);
 
-  const logout = useCallback(() => {
+  // Local sign-out (used when the server already rejected the session).
+  const clearSession = useCallback(() => {
     tokenStore.clear();
     setUser(null);
     qc.clear();
   }, [qc]);
 
+  // Sign-out button: revoke the token on the server too, then clear locally either way.
+  const logout = useCallback(() => {
+    if (tokenStore.get()) api.post("/auth/logout").catch(() => {});
+    clearSession();
+  }, [clearSession]);
+
   useEffect(() => {
-    window.addEventListener("djjs:logout", logout);
-    return () => window.removeEventListener("djjs:logout", logout);
-  }, [logout]);
+    window.addEventListener("djjs:logout", clearSession);
+    return () => window.removeEventListener("djjs:logout", clearSession);
+  }, [clearSession]);
 
   const login = async (email, password) => {
     const d = await api.post("/auth/login", { email, password });

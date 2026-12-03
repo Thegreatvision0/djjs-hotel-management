@@ -181,7 +181,7 @@ export default function ReservationForm({ reservation, prefill, onClose, onSaved
             <div>
               <label className="label">Mobile <span className="text-rose-500">*</span></label>
               <div className="flex gap-2">
-                <select className="input w-[92px] shrink-0 sm:w-[104px]" value={f.guest.countryCode} onChange={(e) => setG("countryCode", e.target.value)}>
+                <select aria-label="Country code" className="input w-[92px] shrink-0 sm:w-[104px]" value={f.guest.countryCode} onChange={(e) => setG("countryCode", e.target.value)}>
                   {meta.countryCodes.map((c) => <option key={c.code} value={c.code}>{c.code} {c.country.split(" ")[0]}</option>)}
                 </select>
                 <input className="input" inputMode="numeric" required value={f.guest.mobile} onChange={(e) => setG("mobile", e.target.value.replace(/[^\d ]/g, ""))} placeholder={`${countryRule?.digits || 10} digits`} />
@@ -210,7 +210,7 @@ export default function ReservationForm({ reservation, prefill, onClose, onSaved
             <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
               <div className="col-span-2">
                 <label className="label">Room</label>
-                <select className="input" value={f.roomId} onChange={(e) => set("roomId", e.target.value)} disabled={!datesOk}>
+                <select aria-label="Room" className="input" value={f.roomId} onChange={(e) => set("roomId", e.target.value)} disabled={!datesOk}>
                   <option value="">{loadingRooms ? "Checking availability…" : `Assign later (room TBA) · ${rooms.length} free`}</option>
                   {Object.entries(rooms.reduce((acc, r) => { (acc[r.type] ||= []).push(r); return acc; }, {})).map(([type, list]) => (
                     <optgroup key={type} label={`${type} — ${inr(list[0].rate)}/night`}>

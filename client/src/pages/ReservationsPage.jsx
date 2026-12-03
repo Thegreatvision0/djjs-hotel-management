@@ -77,7 +77,7 @@ export default function ReservationsPage() {
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input className="input pl-9" placeholder="Search guest, phone, room, confirmation or group…" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <select className="input col-span-2 sm:col-span-1 md:w-auto" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
+          <select aria-label="Property" className="input col-span-2 sm:col-span-1 md:w-auto" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
             <option value="">All properties</option>
             {meta.properties.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
           </select>

@@ -110,7 +110,7 @@ export default function DashboardPage() {
         </Card>
         <Card className="md:col-span-2 xl:col-span-1">
           <CardHeader title="Recent activity" icon={Sparkles} subtitle={`${d.openTasks} open housekeeping task${d.openTasks === 1 ? "" : "s"}`} />
-          <ul className="max-h-[360px] overflow-y-auto scroll-thin">
+          <ul className="max-h-[360px] overflow-y-auto scroll-thin" tabIndex={0} aria-label="Recent activity">
             {d.recent.map((l) => (
               <li key={l._id} className="border-b border-line/70 px-4 py-2.5 last:border-0 sm:px-5">
                 <p className="text-[13px] leading-snug text-ink-800">{l.action}</p>

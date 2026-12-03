@@ -7,7 +7,8 @@ import { ah, parse, notFound } from "../utils/http.js";
 import { HK_TASK_TYPES, HK_STATUSES, PRIORITIES } from "../config/constants.js";
 
 const r = Router();
-r.use(allow("Admin", "Housekeeping", "Front Desk"));
+// Matches ROLE_ACCESS and the client: Front Desk sees a room's open tasks on the Rooms page.
+r.use(allow("Admin", "Housekeeping"));
 
 const populate = { path: "room", select: "number floor status dnd property", populate: { path: "property", select: "code name" } };
 

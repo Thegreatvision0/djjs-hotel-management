@@ -48,7 +48,7 @@ export function Field({ label, hint, error, required, className, children, htmlF
         </label>
       )}
       {children}
-      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
     </div>
   );
 }
@@ -138,7 +138,7 @@ export const PriorityBadge = ({ priority }) => <Badge className={PRIORITY[priori
 
 export function Money({ value, className, colored }) {
   const v = Math.round(value || 0);
-  return <span className={clsx("tabular-nums", colored && (v > 0 ? "text-rose-600" : v < 0 ? "text-emerald-600" : "text-slate-400"), className)}>{inr(v)}</span>;
+  return <span className={clsx("tabular-nums", colored && (v > 0 ? "text-rose-600" : v < 0 ? "text-emerald-600" : "text-slate-500"), className)}>{inr(v)}</span>;
 }
 
 export function Avatar({ name, size = "md", className }) {
@@ -209,7 +209,7 @@ export const Loading = ({ label = "Loading…" }) => (
 export function KV({ label, children, className }) {
   return (
     <div className={className}>
-      <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
       <dd className="mt-0.5 text-[13.5px] text-ink-900">{children || <span className="text-slate-300">—</span>}</dd>
     </div>
   );

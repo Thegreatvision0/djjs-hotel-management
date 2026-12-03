@@ -3,6 +3,7 @@ import { z } from "zod";
 import Room from "../models/Room.js";
 import Reservation from "../models/Reservation.js";
 import { HousekeepingTask } from "../models/Operations.js";
+import { withRoomLocks } from "../models/Security.js";
 import { allow, ADMIN, FRONT } from "../middleware/auth.js";
 import { ah, parse, badRequest, conflict, notFound } from "../utils/http.js";
 import { isDateStr, todayStr } from "../utils/dates.js";
@@ -129,18 +130,22 @@ r.patch("/:id/maintenance/:logId", allow(...STAFF), ah(async (req, res) => {
 
 // ── Blocking (out of order / reserved for events) ────────────────────────────
 r.post("/block", allow(...FRONT), ah(async (req, res) => {
-  const input = parse(z.object({ roomIds: z.array(z.string()).min(1), from: z.string().refine(isDateStr), to: z.string().refine(isDateStr), reason: z.string().trim().min(3, "Give a reason") }), req.body);
+  const input = parse(z.object({ roomIds: z.array(z.string().regex(/^[a-f\d]{24}$/i, "Invalid room id")).min(1).max(100), from: z.string().refine(isDateStr), to: z.string().refine(isDateStr), reason: z.string().trim().min(3, "Give a reason") }), req.body);
   if (input.to < input.from) throw badRequest("Block end date must be on or after the start date.");
-  const rooms = await Room.find({ _id: { $in: input.roomIds } });
-  const occupied = rooms.filter((x) => x.status === "Occupied");
-  if (occupied.length) throw conflict(`Cannot block occupied room(s): ${occupied.map((x) => x.number).join(", ")}`);
-  const clashes = await Reservation.find({ room: { $in: input.roomIds }, status: { $in: ACTIVE_RES_STATUSES }, checkIn: { $lte: input.to }, checkOut: { $gt: input.from } }).populate("room", "number").lean();
-  if (clashes.length && !req.body.force) throw conflict(`Bookings exist in this period: ${clashes.map((c) => `${c.room.number} (${c.guestName})`).join(", ")}. Move them first.`);
-  for (const room of rooms) {
-    room.setStatus("Blocked", req.user.name, input.reason);
-    room.block = { reason: input.reason, from: input.from, to: input.to, by: req.user.name };
-    await room.save();
-  }
+  // Same room locks as bookings, so a booking can't slip in between the check and the block.
+  const rooms = await withRoomLocks(input.roomIds, async () => {
+    const list = await Room.find({ _id: { $in: input.roomIds } });
+    const occupied = list.filter((x) => x.status === "Occupied");
+    if (occupied.length) throw conflict(`Cannot block occupied room(s): ${occupied.map((x) => x.number).join(", ")}`);
+    const clashes = await Reservation.find({ room: { $in: input.roomIds }, status: { $in: ACTIVE_RES_STATUSES }, checkIn: { $lte: input.to }, checkOut: { $gt: input.from } }).populate("room", "number").lean();
+    if (clashes.length && !req.body.force) throw conflict(`Bookings exist in this period: ${clashes.map((c) => `${c.room.number} (${c.guestName})`).join(", ")}. Move them first.`);
+    for (const room of list) {
+      room.setStatus("Blocked", req.user.name, input.reason);
+      room.block = { reason: input.reason, from: input.from, to: input.to, by: req.user.name };
+      await room.save();
+    }
+    return list;
+  });
   req.audit(`Blocked ${rooms.map((x) => x.number).join(", ")} (${input.from} → ${input.to}) — ${input.reason}`, "room");
   res.json({ ok: true, count: rooms.length });
 }));

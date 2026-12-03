@@ -10,6 +10,8 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ROLES, required: true },
     active: { type: Boolean, default: true },
     lastLoginAt: Date,
+    // Bumped on password change/reset and deactivation: every token issued before is rejected.
+    tokenVersion: { type: Number, default: 0 },
   },
   { timestamps: true }
 );
@@ -23,6 +25,7 @@ userSchema.methods.checkPassword = function (pw) {
 userSchema.set("toJSON", {
   transform: (_doc, ret) => {
     delete ret.passwordHash;
+    delete ret.tokenVersion;
     delete ret.__v;
     return ret;
   },

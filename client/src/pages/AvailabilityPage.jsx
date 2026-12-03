@@ -66,11 +66,11 @@ export default function AvailabilityPage() {
         </div>
         <input type="date" className="input w-auto flex-1 sm:w-[160px] sm:flex-none" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
         <Segmented size="sm" value={days} onChange={setDays} options={[{ value: 7, label: "7 days" }, { value: 14, label: "14 days" }, { value: 30, label: "30 days" }]} />
-        <select className="input w-auto min-w-0 flex-1 sm:flex-none" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
+        <select aria-label="Property" className="input w-auto min-w-0 flex-1 sm:flex-none" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
           <option value="">All properties</option>
           {meta.properties.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
         </select>
-        <select className="input w-auto min-w-0 flex-1 sm:flex-none" value={roomType} onChange={(e) => setRoomType(e.target.value)}>
+        <select aria-label="Room type" className="input w-auto min-w-0 flex-1 sm:flex-none" value={roomType} onChange={(e) => setRoomType(e.target.value)}>
           <option value="">All types</option>
           {meta.roomTypes.map((t) => <option key={t}>{t}</option>)}
         </select>
@@ -116,7 +116,7 @@ export default function AvailabilityPage() {
                     return (
                       <div key={room._id} className="relative flex h-11 border-b border-line/60">
                         <div style={{ width: ROOM_COL }} className="sticky left-0 z-10 flex shrink-0 items-center justify-between gap-1 border-r border-line bg-white px-2 sm:gap-2 sm:px-3">
-                          <span className="min-w-0 truncate"><span className="text-[13px] font-semibold sm:text-[13.5px]">{room.number}</span><span className="ml-1 text-[11px] text-slate-400 sm:ml-1.5">{room.type[0]}</span></span>
+                          <span className="min-w-0 truncate"><span className="text-[13px] font-semibold sm:text-[13.5px]">{room.number}</span><span className="ml-1 text-[11px] text-slate-500 sm:ml-1.5">{room.type[0]}</span></span>
                           <span className={clsx("h-2 w-2 rounded-full", ROOM_STATUS[room.status]?.dot)} title={room.status} />
                         </div>
                         {dates.map((d) => (

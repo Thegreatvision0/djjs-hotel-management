@@ -52,7 +52,7 @@ function Sidebar({ onNavigate, onClose }) {
           if (!items.length) return null;
           return (
             <div key={g.group}>
-              <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[.14em] text-slate-500">{g.group}</p>
+              <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[.14em] text-slate-400">{g.group}</p>
               {items.map((i) => (
                 <NavLink key={i.to} to={i.to} end={i.end} onClick={onNavigate}
                   className={({ isActive }) => clsx("group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition lg:py-2 lg:text-[13.5px]",

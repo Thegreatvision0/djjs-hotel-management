@@ -91,9 +91,9 @@ function ReportView() {
           <h3 className="w-full text-[15px] font-semibold md:mr-auto md:w-auto">{data?.title || def.label}</h3>
           {def.range && (
             <>
-              <input type="date" className="input w-auto min-w-0 flex-1 md:w-[150px] md:flex-none" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+              <input type="date" aria-label="From date" className="input w-auto min-w-0 flex-1 md:w-[150px] md:flex-none" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
               <span className="text-slate-400">–</span>
-              <input type="date" className="input w-auto min-w-0 flex-1 md:w-[150px] md:flex-none" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+              <input type="date" aria-label="To date" className="input w-auto min-w-0 flex-1 md:w-[150px] md:flex-none" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
               <div className="flex gap-1">
                 {[["7d", 6], ["30d", 29], ["90d", 89]].map(([l, n]) => <Button key={l} size="xs" variant="ghost" onClick={() => { setTo(meta.today); setFrom(addDays(meta.today, -n)); }}>{l}</Button>)}
               </div>
@@ -143,7 +143,7 @@ function ReportView() {
             )}
             <Card className="overflow-hidden">
               {rows.length === 0 ? <Empty title={filter ? "No rows match this filter" : "No data for this period"} /> : (
-                <div className="max-h-[560px] overflow-auto overscroll-contain scroll-thin">
+                <div className="max-h-[560px] overflow-auto overscroll-contain scroll-thin" tabIndex={0} role="region" aria-label="Report results">
                   <table className="table-base whitespace-nowrap">
                     <thead><tr>{data.columns.map((c) => <th key={c.key} className={clsx(c.type === "money" && "text-right")}>{c.label}</th>)}<th className="w-6" /></tr></thead>
                     <tbody>
@@ -252,7 +252,7 @@ function AuditTrail() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input className="input pl-9" placeholder="Search action or user…" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <select className="input w-auto" value={type} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{types.map((t) => <option key={t}>{t}</option>)}</select>
+        <select aria-label="Activity type" className="input w-auto" value={type} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{types.map((t) => <option key={t}>{t}</option>)}</select>
       </div>
       {isLoading ? <Loading /> : (
         <div className="max-h-[640px] overflow-auto scroll-thin">
@@ -262,9 +262,9 @@ function AuditTrail() {
               {data.items.map((l) => (
                 <tr key={l._id} onClick={() => setEntry(l)} className="cursor-pointer hover:bg-gold-50/40">
                   <td className="whitespace-nowrap text-xs text-slate-500" title={fmtDateTime(l.at)}>{relTime(l.at)}</td>
-                  <td className="hidden whitespace-nowrap text-[13px] sm:table-cell">{l.user}<span className="block text-[11px] text-slate-400">{l.role}</span></td>
+                  <td className="hidden whitespace-nowrap text-[13px] sm:table-cell">{l.user}<span className="block text-[11px] text-slate-500">{l.role}</span></td>
                   <td className="hidden md:table-cell"><Badge>{l.type}</Badge></td>
-                  <td className="min-w-[200px] text-[13px]">{l.action}<span className="mt-0.5 block text-[11px] text-slate-400 sm:hidden">{l.user}</span></td>
+                  <td className="min-w-[200px] text-[13px]">{l.action}<span className="mt-0.5 block text-[11px] text-slate-500 sm:hidden">{l.user}</span></td>
                   <td className="pl-0"><ChevronRight className="h-4 w-4 text-slate-300" /></td>
                 </tr>
               ))}

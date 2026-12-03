@@ -75,7 +75,7 @@ export default function BillingPage() {
                 </span>
                 <span className="text-right">
                   <Money value={r.totals.balance} colored className="block text-[13.5px] font-semibold" />
-                  <span className="text-[11px] text-slate-400">of {inr(r.totals.total)}</span>
+                  <span className="text-[11px] text-slate-500">of {inr(r.totals.total)}</span>
                 </span>
               </button>
             ))}

@@ -165,6 +165,21 @@ async function seedOperations(props) {
     { room: (await ab("306"))._id, task: "Deep Clean", priority: "Low", assignedTo: "Maria G.", createdBy: "Mike Torres" },
   ]);
 
+  await seedMenu();
+  await PosOrder.create([
+    { orderNo: "KOT-101", table: "T2", items: [{ name: "Club Sandwich", price: 350, qty: 2 }, { name: "Filter Coffee", price: 90, qty: 2 }], total: 880, status: "Settled", paymentMethod: "UPI", createdBy: "Priya Nair" },
+    { orderNo: "KOT-102", table: "T5", items: [{ name: "Veg Thali", price: 320, qty: 2 }, { name: "Fresh Lime Soda", price: 110, qty: 2 }], total: 860, status: "In Kitchen", createdBy: "Priya Nair" },
+  ]);
+  await Counter.updateOne({ _id: "pos" }, { seq: 102 }, { upsert: true });
+
+  await AuditLog.create([
+    { user: "System", type: "audit", action: "Database seeded with demo data" },
+    { user: "Mike Torres", role: "Housekeeping", type: "housekeeping", action: "Maintenance logged for Room 106: AC unit not cooling" },
+    { user: "Priya Nair", role: "Restaurant", type: "pos", action: "POS KOT-102 ₹860 · Table T5" },
+  ]);
+}
+
+async function seedMenu() {
   await MenuItem.insertMany([
     { name: "Masala Dosa", category: "Breakfast", price: 180 },
     { name: "Aloo Paratha with Curd", category: "Breakfast", price: 160 },
@@ -179,17 +194,6 @@ async function seedOperations(props) {
     { name: "Fresh Lime Soda", category: "Beverages", price: 110 },
     { name: "Mineral Water", category: "Beverages", price: 40 },
     { name: "Gulab Jamun (2 pc)", category: "Desserts", price: 90 },
-  ]);
-  await PosOrder.create([
-    { orderNo: "KOT-101", table: "T2", items: [{ name: "Club Sandwich", price: 350, qty: 2 }, { name: "Filter Coffee", price: 90, qty: 2 }], total: 880, status: "Settled", paymentMethod: "UPI", createdBy: "Priya Nair" },
-    { orderNo: "KOT-102", table: "T5", items: [{ name: "Veg Thali", price: 320, qty: 2 }, { name: "Fresh Lime Soda", price: 110, qty: 2 }], total: 860, status: "In Kitchen", createdBy: "Priya Nair" },
-  ]);
-  await Counter.updateOne({ _id: "pos" }, { seq: 102 }, { upsert: true });
-
-  await AuditLog.create([
-    { user: "System", type: "audit", action: "Database seeded with demo data" },
-    { user: "Mike Torres", role: "Housekeeping", type: "housekeeping", action: "Maintenance logged for Room 106: AC unit not cooling" },
-    { user: "Priya Nair", role: "Restaurant", type: "pos", action: "POS KOT-102 ₹860 · Table T5" },
   ]);
 }
 
@@ -217,13 +221,41 @@ export async function ensureAdminFromEnv() {
     return;
   }
   let changed = false;
-  if (!(await user.checkPassword(env.adminPassword))) { await user.setPassword(env.adminPassword); changed = true; }
+  if (!(await user.checkPassword(env.adminPassword))) {
+    await user.setPassword(env.adminPassword);
+    user.tokenVersion = (user.tokenVersion || 0) + 1; // old sessions end with the old password
+    changed = true;
+  }
   if (user.role !== "Admin" || !user.active) { user.role = "Admin"; user.active = true; changed = true; }
   if (user.name !== env.adminName) { user.name = env.adminName; changed = true; }
   if (changed) { await user.save(); console.log(`✓ Admin account updated from environment: ${env.adminEmail}`); }
 }
 
+// Production must never contain accounts whose passwords are published in the README.
+// On every production start, a demo account still using its demo password is deactivated.
+// To keep using one, an Admin sets a new password for it and re-activates it.
+export async function disableDemoAccountsInProd() {
+  if (!env.isProd) return;
+  for (const u of DEMO_USERS) {
+    const user = await User.findOne({ email: u.email }).select("+passwordHash");
+    if (!user || !user.active || user.email === env.adminEmail) continue;
+    if (await user.checkPassword(u.password)) {
+      user.active = false;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
+      await user.save();
+      console.warn(`⚠  Deactivated ${u.email}: it still uses its published demo password. Reset its password, then re-activate it.`);
+    }
+  }
+}
+
 export async function seedAll() {
+  // Production: only the hotel's real structure (properties, rooms, menu). No demo logins,
+  // guests, bookings or room states.
+  if (env.isProd) {
+    await seedProperties();
+    await seedMenu();
+    return;
+  }
   for (const u of demoUsersToCreate()) {
     const user = new User({ name: u.name, email: u.email, role: u.role });
     await user.setPassword(u.password);
@@ -235,10 +267,10 @@ export async function seedAll() {
 }
 
 export async function seedIfEmpty() {
-  if (await User.estimatedDocumentCount()) return;
-  console.log("… Empty database — seeding demo data");
+  if (await Property.estimatedDocumentCount()) return;
+  console.log(env.isProd ? "… Empty database — creating properties, rooms and menu" : "… Empty database — seeding demo data");
   await seedAll();
-  console.log("✓ Demo data seeded");
+  console.log("✓ Seed complete");
 }
 
 export async function resetDatabase() {

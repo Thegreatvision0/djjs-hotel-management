@@ -23,9 +23,11 @@ const folioSchema = new mongoose.Schema(
     reference: String,
     receiptNo: String,
     postedBy: String,
+    postedRole: String, // role of the poster, for the Front Desk approval limit
     voided: { type: Boolean, default: false },
     voidReason: String,
     voidedBy: String,
+    voidedRole: String,
     voidedAt: Date,
   },
   { timestamps: { createdAt: "postedAt", updatedAt: false } }
@@ -104,7 +106,14 @@ const reservationSchema = new mongoose.Schema(
     invoiceNo: String,
     createdBy: String,
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  {
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
+    // Every save checks the document version: two staff saving the same booking at once can no
+    // longer overwrite each other's folio totals (the losing save is retried by the service).
+    optimisticConcurrency: true,
+  }
 );
 
 reservationSchema.index({ status: 1, checkIn: 1 });

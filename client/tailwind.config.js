@@ -11,6 +11,8 @@ export default {
       colors: {
         ink: { 950: "#0f1420", 900: "#151b2b", 800: "#1e2638", 700: "#2a3348", 600: "#3b4560" },
         gold: { 50: "#fbf7ec", 100: "#f4ead0", 200: "#e9d5a1", 300: "#dcbc6e", 400: "#c9a84c", 500: "#b08d3c", 600: "#8f7030", 700: "#6e5626" },
+        // slate-500 darkened from #64748b so grey text meets WCAG AA (4.5:1) on the cream canvas
+        slate: { 500: "#5b6676" },
         canvas: "#f6f5f1",
         line: "#e8e5dc",
       },

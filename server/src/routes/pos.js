@@ -7,6 +7,8 @@ import { allow } from "../middleware/auth.js";
 import { ah, parse, badRequest, notFound, round2, inr } from "../utils/http.js";
 import { todayStr } from "../utils/dates.js";
 import { PAYMENT_METHODS, POS_ORDER_STATUSES } from "../config/constants.js";
+import { retrying } from "../services/reservationService.js";
+import { patchSchema } from "../utils/patch.js";
 
 const r = Router();
 r.use(allow("Admin", "Restaurant"));
@@ -22,7 +24,7 @@ r.post("/menu", ah(async (req, res) => {
   res.status(201).json(item);
 }));
 r.patch("/menu/:id", ah(async (req, res) => {
-  const item = await MenuItem.findByIdAndUpdate(req.params.id, parse(menuSchema.partial(), req.body), { new: true });
+  const item = await MenuItem.findByIdAndUpdate(req.params.id, parse(patchSchema(menuSchema.shape), req.body), { new: true });
   if (!item) throw notFound("Menu item");
   res.json(item);
 }));
@@ -66,12 +68,17 @@ r.post("/orders", ah(async (req, res) => {
     guestName: resv?.guestName, items, total, note: input.note, createdBy: req.user.name,
   });
   if (resv) {
-    resv.folio.push({
-      kind: "charge", code: input.table ? "FB001" : "FB002", department: "F&B",
-      description: `${input.table ? "Restaurant" : "Room Service"} · ${order.orderNo} (${items.map((i) => `${i.qty}× ${i.name}`).join(", ")})`,
-      amount: total, chargeDate: todayStr(), postedBy: req.user.name,
-    });
-    await resv.save();
+    // Re-read on a version conflict (someone else saved the folio at the same moment) so the
+    // charge is never lost and the folio totals stay correct.
+    await retrying(async () => {
+      const doc = await Reservation.findById(resv._id);
+      doc.folio.push({
+        kind: "charge", code: input.table ? "FB001" : "FB002", department: "F&B",
+        description: `${input.table ? "Restaurant" : "Room Service"} · ${order.orderNo} (${items.map((i) => `${i.qty}× ${i.name}`).join(", ")})`,
+        amount: total, chargeDate: todayStr(), postedBy: req.user.name,
+      });
+      await doc.save();
+    })();
   }
   req.audit(`POS ${order.orderNo} ${inr(total)}${resv ? ` → Room ${resv.room?.number} (${resv.guestName})` : ` · Table ${input.table}`}`, "pos");
   res.status(201).json(order);

@@ -1,13 +1,15 @@
 import os from "node:os";
-import { env } from "./config/env.js";
+import { env, assertProductionConfig } from "./config/env.js";
 import { connectDB } from "./config/db.js";
 import { createApp } from "./app.js";
-import { seedIfEmpty, ensureAdminFromEnv } from "./seed/seed.js";
+import { seedIfEmpty, ensureAdminFromEnv, disableDemoAccountsInProd } from "./seed/seed.js";
 
 async function main() {
+  assertProductionConfig();
   await connectDB();
   if (env.seedOnEmpty) await seedIfEmpty();
   await ensureAdminFromEnv();
+  await disableDemoAccountsInProd();
   const app = createApp();
   app.listen(env.port, "0.0.0.0", () => {
     console.log(`✓ Listening on http://localhost:${env.port}`);

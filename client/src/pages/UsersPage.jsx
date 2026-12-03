@@ -24,7 +24,7 @@ function UserDialog({ user, onClose }) {
         <Input label="Full name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <Input label="Email" type="email" required disabled={!isNew} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <Select label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} options={meta.roles} />
-        <Input label={isNew ? "Password" : "Reset password"} type="password" required={isNew} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} hint={isNew ? "At least 6 characters" : "Leave blank to keep current"} />
+        <Input label={isNew ? "Password" : "Reset password"} type="password" required={isNew} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} hint={isNew ? "At least 8 characters, with a letter and a number" : "Leave blank to keep current (new: 8+ characters, a letter and a number)"} />
         <p className="text-xs text-slate-500 sm:col-span-2">Access: {meta.roleAccess[f.role]?.join(", ")}</p>
       </div>
     </Modal>

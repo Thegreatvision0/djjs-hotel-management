@@ -11,6 +11,53 @@ import {
 } from "../config/constants.js";
 import { todayStr, nowHHMM, nightsBetween, rangesOverlap, isDateStr, addDays } from "../utils/dates.js";
 import { badRequest, conflict, notFound, forbidden, parse, round2, inr } from "../utils/http.js";
+import { withRoomLocks } from "../models/Security.js";
+import { patchSchema } from "../utils/patch.js";
+import { env } from "../config/env.js";
+
+// ── Concurrency helpers ───────────────────────────────────────────────────────
+// Reservations use optimistic concurrency (version check on save). When two requests change
+// the same booking at once, the losing one is re-run from a fresh read, so every rule
+// (balance limits, overlap checks) is evaluated against the latest data.
+export function retrying(fn, tries = 5) {
+  return async (...args) => {
+    for (let i = 1; ; i++) {
+      try {
+        return await fn(...args);
+      } catch (err) {
+        if (err?.name !== "VersionError" || i >= tries) throw err;
+        await new Promise((r) => setTimeout(r, 10 + Math.random() * 40 * i));
+      }
+    }
+  };
+}
+
+// Serialises changes that can assign a room for dates: holds a lock on the booking's current
+// room plus any room named in the request, then runs the action (with version retries).
+function guarded(fn, requestedRooms = () => []) {
+  return retrying(async (id, body, user) => {
+    const cur = await Reservation.findById(id).select("room").lean();
+    const ids = [cur?.room, ...requestedRooms(body || {})].filter((x) => x && (typeof x !== "string" || /^[a-f\d]{24}$/i.test(x)));
+    return withRoomLocks(ids, () => fn(id, body, user));
+  });
+}
+
+// ── Approval limit for discretionary reductions ──────────────────────────────
+// Non-Admin staff may reduce what a guest owes (manual discounts, downgrade credits, voided
+// charges, free nights) only up to FRONT_DESK_APPROVAL_LIMIT in total per booking.
+const SYSTEM_VOID = /^(Re-rated|Booking |No show|Hold expired)/;
+function nonAdminReductions(res) {
+  const disc = res.folio.filter((l) => l.kind === "discount" && !l.voided && l.postedRole && l.postedRole !== "Admin").reduce((s, l) => s + l.amount, 0);
+  const voids = res.folio.filter((l) => l.kind === "charge" && l.voided && l.voidedRole && l.voidedRole !== "Admin" && !SYSTEM_VOID.test(l.voidReason || "")).reduce((s, l) => s + l.amount, 0);
+  return round2(disc + voids);
+}
+function requireApproval(user, res, amount, what) {
+  if (user.role === "Admin" || amount <= 0) return;
+  const used = res ? nonAdminReductions(res) : 0;
+  if (used + amount > env.approvalLimit + 0.001) {
+    throw forbidden(`${what} of ${inr(amount)} needs an Admin: the Front Desk limit is ${inr(env.approvalLimit)} per booking${used ? ` (${inr(used)} already used)` : ""}.`);
+  }
+}
 
 // ── Population helper ─────────────────────────────────────────────────────────
 export const RES_POPULATE = [
@@ -61,13 +108,14 @@ const stayFields = {
   billTo: z.enum(BILL_TO).default("Guest"),
   billToName: optStr,
   isVIP: z.boolean().default(false),
-  group: z.object({ id: optStr, name: optStr }).default({}),
-  earlyCheckIn: z.object({ requested: z.boolean().default(false), time: optStr }).default({}),
-  lateCheckOut: z.object({ requested: z.boolean().default(false), time: optStr }).default({}),
+  // prefault (zod 4) = parse {} through the inner schema, so nested defaults apply as in zod 3.
+  group: z.object({ id: optStr, name: optStr }).prefault({}),
+  earlyCheckIn: z.object({ requested: z.boolean().default(false), time: optStr }).prefault({}),
+  lateCheckOut: z.object({ requested: z.boolean().default(false), time: optStr }).prefault({}),
   specialRequests: optStr,
   internalNotes: optStr,
-  emergencyContact: z.object({ name: optStr, relation: optStr, phone: optStr }).default({}),
-  cForm: z.record(z.string()).default({}),
+  emergencyContact: z.object({ name: optStr, relation: optStr, phone: optStr }).prefault({}),
+  cForm: z.record(z.string(), z.string()).default({}),
 };
 
 export const createSchema = z.object({
@@ -79,7 +127,8 @@ export const createSchema = z.object({
     .optional(),
 });
 
-export const updateSchema = z.object({ guest: guestInput.partial().optional(), ...stayFields, status: z.enum(["Confirmed", "On Hold"]).optional() }).partial();
+// PATCH: only the fields sent are changed — no defaults (see utils/patch.js).
+export const updateSchema = patchSchema({ guest: guestInput, ...stayFields, status: z.enum(["Confirmed", "On Hold"]) });
 
 // ── Validation helpers ────────────────────────────────────────────────────────
 function validateGuest(g) {
@@ -170,6 +219,16 @@ export async function createReservation(body, user) {
 
   const { property, room, type, rate } = await resolveRoomAndRate(input);
   if (room && input.status === "Checked In" && room.status !== "Available") throw conflict(`Room ${room.number} is ${room.status} — choose an Available room for immediate check-in.`);
+
+  // The overlap check and the insert run under the room's lock, so two simultaneous
+  // bookings for the same room and dates cannot both succeed.
+  const res = await withRoomLocks([room?._id], () => insertReservation(input, { property, room, type, rate }, user));
+
+  if (input.status === "Checked In") return checkIn(res._id, { roomId: room._id.toString(), allowDirty: false }, user);
+  return loadReservation(res._id);
+}
+
+async function insertReservation(input, { property, room, type, rate }, user) {
   if (room) {
     const clash = await findRoomConflict(room._id, input.checkIn, input.checkOut);
     if (clash) throw conflict(`Room ${room.number} is already booked for ${clash.guestName} (${clash.checkIn} → ${clash.checkOut}).`);
@@ -211,12 +270,11 @@ export async function createReservation(body, user) {
     });
   }
   await res.save();
-
-  if (input.status === "Checked In") return checkIn(res._id, { roomId: room._id.toString(), allowDirty: false }, user);
-  return loadReservation(res._id);
+  return res;
 }
 
-export async function updateReservation(id, body, user) {
+export const updateReservation = guarded(updateReservationNow, (b) => [b.roomId]);
+async function updateReservationNow(id, body, user) {
   const res = await Reservation.findById(id);
   if (!res) throw notFound("Reservation");
   if (["Checked Out", "Cancelled", "No Show"].includes(res.status)) throw badRequest(`A ${res.status} booking cannot be edited.`);
@@ -283,7 +341,8 @@ const checkInSchema = z.object({
   allowDirty: z.boolean().default(false),
 });
 
-export async function checkIn(id, body, user) {
+export const checkIn = guarded(checkInNow, (b) => [b.roomId]);
+async function checkInNow(id, body, user) {
   const input = parse(checkInSchema, body || {});
   const res = await Reservation.findById(id);
   if (!res) throw notFound("Reservation");
@@ -320,6 +379,7 @@ export async function checkIn(id, body, user) {
       if (extraNights) res.checkIn = today;
     }
   }
+  if (extraNights > 0 && !input.chargeExtraNights) requireApproval(user, res, round2(extraNights * res.rate), "Free early-arrival nights");
   if (extraNights > 0 && input.chargeExtraNights) {
     res.folio.push({
       kind: "charge", code: "ROOM", department: "Room",
@@ -348,7 +408,8 @@ const checkOutSchema = z.object({
   overrideNote: optStr,
 });
 
-export async function checkOut(id, body, user) {
+export const checkOut = retrying(checkOutNow);
+async function checkOutNow(id, body, user) {
   const input = parse(checkOutSchema, body || {});
   const res = await Reservation.findById(id).populate("room");
   if (!res) throw notFound("Reservation");
@@ -398,7 +459,8 @@ export async function checkOut(id, body, user) {
   return loadReservation(res._id);
 }
 
-export async function extendStay(id, body, user) {
+export const extendStay = guarded(extendStayNow);
+async function extendStayNow(id, body, user) {
   const input = parse(z.object({ newCheckOut: dateStr, reason: optStr, charge: z.boolean().default(true) }), body);
   const res = await Reservation.findById(id).populate("room");
   if (!res) throw notFound("Reservation");
@@ -412,6 +474,8 @@ export async function extendStay(id, body, user) {
     if (clash) throw conflict(`Room ${res.room.number} is booked from ${clash.checkIn} by ${clash.guestName}. Move the guest to another room first.`);
   }
   const extra = nightsBetween(res.checkOut, input.newCheckOut);
+  if (extra > 90) throw badRequest("Extensions longer than 90 nights must be booked separately.");
+  if (!input.charge) requireApproval(user, res, round2(extra * res.rate), "A free extension");
   if (input.charge) {
     res.folio.push({
       kind: "charge", code: "ROOM", department: "Room",
@@ -426,8 +490,9 @@ export async function extendStay(id, body, user) {
   return loadReservation(res._id);
 }
 
-export async function moveRoom(id, body, user) {
-  const input = parse(z.object({ roomId: z.string(), rateAdjust: z.coerce.number().default(0), newRate: z.coerce.number().optional(), reason: optStr, authorizedBy: optStr }), body);
+export const moveRoom = guarded(moveRoomNow, (b) => [b.roomId]);
+async function moveRoomNow(id, body, user) {
+  const input = parse(z.object({ roomId: z.string(), rateAdjust: z.coerce.number().finite().default(0), newRate: z.coerce.number().positive().optional(), reason: optStr, authorizedBy: optStr }), body);
   const res = await Reservation.findById(id).populate("room");
   if (!res) throw notFound("Reservation");
   if (!ACTIVE_RES_STATUSES.includes(res.status)) throw badRequest(`Cannot move a ${res.status} booking.`);
@@ -440,11 +505,15 @@ export async function moveRoom(id, body, user) {
   if (res.status === "Checked In" && target.status !== "Available") throw conflict(`Room ${target.number} is ${target.status} — it must be Available.`);
 
   const moveType = input.rateAdjust > 0 ? "Upgrade" : input.rateAdjust < 0 ? "Downgrade" : "Lateral Move";
+  if (input.rateAdjust < 0) {
+    requireApproval(user, res, round2(-input.rateAdjust), "A downgrade credit");
+    if (-input.rateAdjust > res.recalc().total) throw badRequest(`A downgrade credit cannot exceed the booking total ${inr(res.totals.total)}.`);
+  }
   if (input.rateAdjust !== 0) {
     res.folio.push({
       kind: input.rateAdjust > 0 ? "charge" : "discount", code: "MOVE", department: "Room",
       description: `${moveType} — Room ${res.room?.number || "TBA"} → ${target.number}${input.reason ? ` · ${input.reason}` : ""}`,
-      amount: round2(Math.abs(input.rateAdjust)), postedBy: user.name,
+      amount: round2(Math.abs(input.rateAdjust)), postedBy: user.name, postedRole: user.role,
     });
   }
   res.roomMoves.push({ fromRoom: res.room?.number || "TBA", toRoom: target.number, moveType, rateAdjust: input.rateAdjust, reason: input.reason, authorizedBy: input.authorizedBy || user.name });
@@ -499,11 +568,12 @@ async function closeUnstayed(id, body, user, status) {
   await user.audit(`${status}: ${res.guestName} (${res.confirmationNo})${input.fee ? ` · fee ${inr(input.fee)}` : ""}${balance < 0 ? ` · ${inr(-balance)} refundable` : ""}`, status === "Cancelled" ? "booking" : "checkout", res.confirmationNo);
   return loadReservation(res._id);
 }
-export const cancelReservation = (id, body, user) => closeUnstayed(id, body, user, "Cancelled");
-export const markNoShow = (id, body, user) => closeUnstayed(id, body, user, "No Show");
+export const cancelReservation = retrying((id, body, user) => closeUnstayed(id, body, user, "Cancelled"));
+export const markNoShow = retrying((id, body, user) => closeUnstayed(id, body, user, "No Show"));
 
 // ── Folio operations ──────────────────────────────────────────────────────────
-export async function addCharge(id, body, user) {
+export const addCharge = retrying(addChargeNow);
+async function addChargeNow(id, body, user) {
   const input = parse(z.object({
     code: z.enum(CHARGE_CATALOG.map((c) => c.code)),
     description: optStr,
@@ -528,7 +598,8 @@ export async function addCharge(id, body, user) {
   return loadReservation(res._id);
 }
 
-export async function voidLine(id, lineId, body, user) {
+export const voidLine = retrying(voidLineNow);
+async function voidLineNow(id, lineId, body, user) {
   const { reason } = parse(z.object({ reason: z.string().trim().min(3, "Give a reason for voiding") }), body);
   const res = await Reservation.findById(id);
   if (!res) throw notFound("Reservation");
@@ -536,13 +607,15 @@ export async function voidLine(id, lineId, body, user) {
   if (!line) throw notFound("Folio line");
   if (line.voided) throw badRequest("Line is already void.");
   if (["payment", "refund"].includes(line.kind) && user.role !== "Admin") throw forbidden("Only an Admin can void payments.");
-  Object.assign(line, { voided: true, voidReason: reason, voidedBy: user.name, voidedAt: new Date() });
+  if (line.kind === "charge") requireApproval(user, res, line.amount, "Voiding a charge");
+  Object.assign(line, { voided: true, voidReason: reason, voidedBy: user.name, voidedRole: user.role, voidedAt: new Date() });
   await res.save();
   await user.audit(`Voided ${line.kind} "${line.description}" ${inr(line.amount)} on ${res.guestName} — ${reason}`, "payment", res.confirmationNo);
   return loadReservation(res._id);
 }
 
-export async function addPayment(id, body, user) {
+export const addPayment = retrying(addPaymentNow);
+async function addPaymentNow(id, body, user) {
   const input = parse(z.object({
     splits: z.array(z.object({ method: z.enum(PAYMENT_METHODS.map((m) => m.id)), amount: z.coerce.number().positive(), reference: optStr })).min(1, "Add at least one payment"),
     discount: z.coerce.number().min(0).default(0),
@@ -560,9 +633,10 @@ export async function addPayment(id, body, user) {
   const paying = round2(input.splits.reduce((s, x) => s + x.amount, 0));
   if (round2(paying + input.discount) > round2(balance) + 0.001) throw badRequest(`Payment ${inr(paying)}${input.discount ? ` + discount ${inr(input.discount)}` : ""} exceeds the balance ${inr(balance)}.`);
   if (input.discount > 0 && !input.discountReason) throw badRequest("Give a reason for the discount.");
+  requireApproval(user, res, round2(input.discount), "A discount");
 
   const receiptNo = await nextReceiptNo();
-  if (input.discount > 0) res.folio.push({ kind: "discount", code: "DISC", description: `Discount · ${input.discountReason}`, amount: round2(input.discount), receiptNo, postedBy: user.name });
+  if (input.discount > 0) res.folio.push({ kind: "discount", code: "DISC", description: `Discount · ${input.discountReason}`, amount: round2(input.discount), receiptNo, postedBy: user.name, postedRole: user.role });
   input.splits.forEach((s) =>
     res.folio.push({ kind: "payment", code: "PAY", description: `Payment — ${s.method}${input.note ? ` · ${input.note}` : ""}`, amount: round2(s.amount), method: s.method, reference: s.reference, receiptNo, postedBy: user.name })
   );
@@ -573,7 +647,8 @@ export async function addPayment(id, body, user) {
   return { reservation: out, receiptNo };
 }
 
-export async function addRefund(id, body, user) {
+export const addRefund = retrying(addRefundNow);
+async function addRefundNow(id, body, user) {
   const input = parse(z.object({ amount: z.coerce.number().positive(), method: z.enum(PAYMENT_METHODS.map((m) => m.id)), reference: optStr, reason: z.string().trim().min(3) }), body);
   const res = await Reservation.findById(id);
   if (!res) throw notFound("Reservation");

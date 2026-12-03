@@ -3,6 +3,7 @@ import * as C from "../config/constants.js";
 import Property from "../models/Property.js";
 import { ah } from "../utils/http.js";
 import { todayStr } from "../utils/dates.js";
+import { env } from "../config/env.js";
 
 const r = Router();
 
@@ -11,6 +12,7 @@ r.get("/", ah(async (_req, res) => {
   res.json({
     hotel: C.HOTEL,
     today: todayStr(),
+    approvalLimit: env.approvalLimit,
     properties: properties.map((p) => ({ ...p, defaultRates: p.defaultRates })),
     roles: C.ROLES,
     roleAccess: C.ROLE_ACCESS,

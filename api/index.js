@@ -4,16 +4,18 @@
 // run once per warm instance and are reused across requests.
 import { createApp } from "../server/src/app.js";
 import { connectDB } from "../server/src/config/db.js";
-import { env } from "../server/src/config/env.js";
-import { seedIfEmpty, ensureAdminFromEnv } from "../server/src/seed/seed.js";
+import { env, assertProductionConfig } from "../server/src/config/env.js";
+import { seedIfEmpty, ensureAdminFromEnv, disableDemoAccountsInProd } from "../server/src/seed/seed.js";
 
 const app = createApp();
 let ready = null;
 
 async function init() {
+  assertProductionConfig();
   await connectDB();
   if (env.seedOnEmpty) await seedIfEmpty();
   await ensureAdminFromEnv();
+  await disableDemoAccountsInProd();
 }
 
 export default async function handler(req, res) {
@@ -25,7 +27,8 @@ export default async function handler(req, res) {
     console.error("Start-up failed:", err);
     res.statusCode = 500;
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ message: `Server start-up failed: ${err.message}` }));
+    // The detailed reason is in the function logs; don't expose configuration details to visitors.
+    return res.end(JSON.stringify({ message: "Server start-up failed. Check the deployment logs and environment variables." }));
   }
   return app(req, res);
 }

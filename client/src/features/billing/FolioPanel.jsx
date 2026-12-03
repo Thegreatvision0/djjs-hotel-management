@@ -51,7 +51,7 @@ function ChargeDialog({ res, onClose }) {
       <div className="space-y-4">
         <div>
           <label className="label">Charge item</label>
-          <select className="input" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value, quantity: 1 })}>
+          <select aria-label="Charge type" className="input" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value, quantity: 1 })}>
             <option value="">Select…</option>
             {Object.entries(groups).map(([g, items]) => <optgroup key={g} label={g}>{items.map((i) => <option key={i.code} value={i.code}>{i.label}</option>)}</optgroup>)}
           </select>
@@ -191,13 +191,13 @@ export default function FolioPanel({ res, onPrint }) {
                 const negative = ["payment", "discount"].includes(l.kind);
                 return (
                   <tr key={l._id} className={clsx(l.voided && "bg-slate-50/80 text-slate-400")}>
-                    <td className="hidden whitespace-nowrap text-xs text-slate-500 sm:table-cell">{fmtDateTime(l.postedAt)}<span className="block text-[11px] text-slate-400">{l.postedBy}</span></td>
+                    <td className="hidden whitespace-nowrap text-xs text-slate-500 sm:table-cell">{fmtDateTime(l.postedAt)}<span className="block text-[11px] text-slate-500">{l.postedBy}</span></td>
                     <td>
                       <div className="flex items-start gap-2">
                         <K.icon className={clsx("mt-0.5 h-3.5 w-3.5 shrink-0", l.voided ? "text-slate-300" : K.tone)} />
                         <div className={clsx("min-w-0 break-words", l.voided && "line-through decoration-slate-300")}>
                           <span className="text-[13px]">{l.description}</span>
-                          <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-slate-400">
+                          <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] text-slate-500">
                             <span className="sm:hidden">{fmtDateTime(l.postedAt)}</span>
                             {l.receiptNo && <span className="font-mono">{l.receiptNo}</span>}
                             {l.reference && <span>Ref {l.reference}</span>}

@@ -306,15 +306,15 @@ export default function RoomsPage() {
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 scroll-thin sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-        <button onClick={() => setStatus("")} className={clsx("chip shrink-0", !status ? "border-ink-900 bg-ink-900 text-white" : "border-line bg-white text-slate-600")}>All <span className="opacity-70">{all.length}</span></button>
+        <button onClick={() => setStatus("")} className={clsx("chip shrink-0", !status ? "border-ink-900 bg-ink-900 text-white" : "border-line bg-white text-slate-600")}>All <span className={clsx(!status && "opacity-80")}>{all.length}</span></button>
         {Object.keys(ROOM_STATUS).map((s) => (
           <button key={s} onClick={() => setStatus(status === s ? "" : s)} className={clsx("chip shrink-0", status === s ? "border-ink-900 bg-ink-900 text-white" : "border-line bg-white text-slate-600")}>
-            <span className={clsx("h-2 w-2 rounded-full", ROOM_STATUS[s].dot)} />{s}<span className="opacity-70">{counts[s] || 0}</span>
+            <span className={clsx("h-2 w-2 rounded-full", ROOM_STATUS[s].dot)} />{s}<span className={clsx(status === s && "opacity-80")}>{counts[s] || 0}</span>
           </button>
         ))}
         </div>
         <div className="grid grid-cols-2 gap-2 lg:ml-auto lg:flex">
-          <select className="input lg:w-auto" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
+          <select aria-label="Property" className="input lg:w-auto" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}>
             <option value="">All properties</option>
             {meta.properties.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
           </select>
