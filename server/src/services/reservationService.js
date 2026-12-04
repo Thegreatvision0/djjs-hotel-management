@@ -59,6 +59,13 @@ function requireApproval(user, res, amount, what) {
   }
 }
 
+// A night given free of charge is kept on the folio as a voided ("waived") charge line: the
+// guest is not billed, the folio shows what was given, and non-Admin waivers count toward the
+// approval limit above (voided charges with voidedRole ≠ Admin).
+function waived(line, what, user) {
+  return { ...line, description: `${line.description} — waived`, voided: true, voidReason: `Waived: ${what}`, voidedBy: user.name, voidedRole: user.role, voidedAt: new Date() };
+}
+
 // ── Population helper ─────────────────────────────────────────────────────────
 export const RES_POPULATE = [
   { path: "room", select: "number floor type rate status" },
@@ -379,13 +386,14 @@ async function checkInNow(id, body, user) {
       if (extraNights) res.checkIn = today;
     }
   }
-  if (extraNights > 0 && !input.chargeExtraNights) requireApproval(user, res, round2(extraNights * res.rate), "Free early-arrival nights");
-  if (extraNights > 0 && input.chargeExtraNights) {
-    res.folio.push({
+  if (extraNights > 0) {
+    if (!input.chargeExtraNights) requireApproval(user, res, round2(extraNights * res.rate), "Free early-arrival nights");
+    const line = {
       kind: "charge", code: "ROOM", department: "Room",
       description: `Early arrival — ${extraNights} extra night${extraNights === 1 ? "" : "s"} (${today} → ${addDays(today, extraNights)})`,
       quantity: extraNights, unitPrice: res.rate, amount: round2(extraNights * res.rate), postedBy: user.name,
-    });
+    };
+    res.folio.push(input.chargeExtraNights ? line : waived(line, "free early-arrival nights", user));
   }
 
   res.status = "Checked In";
@@ -421,7 +429,12 @@ async function checkOutNow(id, body, user) {
     const unused = res.nights - nightsUsed;
     if (unused > 0 && input.earlyPolicy !== "full") {
       const amount = round2(unused * res.rate);
+      // "actual" = bill only the nights used (standard policy); "waive" = a management waiver,
+      // which counts against the Front Desk approval limit like any other discretionary reduction.
+      const isWaiver = input.earlyPolicy === "waive";
+      if (isWaiver) requireApproval(user, res, amount, "Waiving unused nights");
       res.folio.push({
+        ...(isWaiver ? { postedRole: user.role } : {}),
         kind: "discount", code: "EARLY", department: "Room",
         description: input.earlyPolicy === "actual"
           ? `Early departure — ${unused} unused night${unused === 1 ? "" : "s"} not charged (${nightsUsed}/${res.nights} used)`
@@ -476,13 +489,12 @@ async function extendStayNow(id, body, user) {
   const extra = nightsBetween(res.checkOut, input.newCheckOut);
   if (extra > 90) throw badRequest("Extensions longer than 90 nights must be booked separately.");
   if (!input.charge) requireApproval(user, res, round2(extra * res.rate), "A free extension");
-  if (input.charge) {
-    res.folio.push({
-      kind: "charge", code: "ROOM", department: "Room",
-      description: `Extension — ${extra} night${extra === 1 ? "" : "s"} (${res.checkOut} → ${input.newCheckOut})${input.reason ? ` · ${input.reason}` : ""}`,
-      quantity: extra, unitPrice: res.rate, amount: round2(extra * res.rate), postedBy: user.name,
-    });
-  }
+  const extLine = {
+    kind: "charge", code: "ROOM", department: "Room",
+    description: `Extension — ${extra} night${extra === 1 ? "" : "s"} (${res.checkOut} → ${input.newCheckOut})${input.reason ? ` · ${input.reason}` : ""}`,
+    quantity: extra, unitPrice: res.rate, amount: round2(extra * res.rate), postedBy: user.name,
+  };
+  res.folio.push(input.charge ? extLine : waived(extLine, "free extension", user));
   res.originalCheckOut ||= res.checkOut;
   res.checkOut = input.newCheckOut;
   await res.save();

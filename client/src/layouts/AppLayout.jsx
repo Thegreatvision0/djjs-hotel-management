@@ -3,12 +3,14 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import clsx from "clsx";
 import {
   LayoutDashboard, CalendarRange, CalendarDays, Users2, BedDouble, Receipt, Sparkles, UtensilsCrossed,
-  ShieldCheck, BarChart3, LogOut, Menu, X,
+  ShieldCheck, BarChart3, LogOut, Menu, X, KeyRound,
 } from "lucide-react";
+import toast from "react-hot-toast";
 import { useAuth } from "../context/AuthContext";
 import { useMeta } from "../api/hooks";
+import { api, tokenStore } from "../api/client";
 import { ACCESS } from "../lib/access";
-import { Avatar, Loading } from "../components/ui";
+import { Avatar, Loading, Modal, Input, Button, Alert } from "../components/ui";
 import Logo from "../components/Logo";
 import { ReservationUIProvider } from "../features/reservations/ReservationUI";
 
@@ -31,9 +33,45 @@ const NAV = [
   ] },
 ];
 
+// Staff change their own password. The server signs out every other session and returns a
+// fresh token for this one.
+function ChangePasswordDialog({ onClose }) {
+  const [f, setF] = useState({ current: "", next: "", confirm: "" });
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+    if (f.next !== f.confirm) return setError("The new passwords do not match.");
+    setSaving(true);
+    try {
+      const d = await api.post("/auth/change-password", { current: f.current, next: f.next });
+      tokenStore.set(d.token);
+      toast.success("Password changed. Other sessions have been signed out.");
+      onClose();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} size="sm" title="Change password" subtitle="Other devices signed in to your account will be signed out."
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button type="submit" form="change-password" loading={saving}>Change password</Button></>}>
+      <form id="change-password" onSubmit={submit} className="space-y-3">
+        {error && <Alert tone="danger">{error}</Alert>}
+        <Input label="Current password" type="password" autoComplete="current-password" required value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} />
+        <Input label="New password" type="password" autoComplete="new-password" required value={f.next} onChange={(e) => setF({ ...f, next: e.target.value })} hint="At least 8 characters, with a letter and a number" />
+        <Input label="Confirm new password" type="password" autoComplete="new-password" required value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} />
+      </form>
+    </Modal>
+  );
+}
+
 function Sidebar({ onNavigate, onClose }) {
   const { user, logout } = useAuth();
   const { data: meta } = useMeta();
+  const [pwOpen, setPwOpen] = useState(false);
   return (
     <div className="flex h-full flex-col bg-ink-900 text-slate-300">
       <div className="flex items-center gap-3 px-5 pb-5 pt-6">
@@ -77,9 +115,11 @@ function Sidebar({ onNavigate, onClose }) {
             <p className="truncate text-[13px] font-medium text-white">{user.name}</p>
             <p className="truncate text-[11px] text-slate-400">{user.role}</p>
           </div>
+          <button onClick={() => setPwOpen(true)} title="Change password" aria-label="Change password" className="rounded-md p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-white"><KeyRound className="h-4 w-4" /></button>
           <button onClick={logout} title="Sign out" className="rounded-md p-1.5 text-slate-400 transition hover:bg-white/5 hover:text-white"><LogOut className="h-4 w-4" /></button>
         </div>
       </div>
+      {pwOpen && <ChangePasswordDialog onClose={() => setPwOpen(false)} />}
     </div>
   );
 }

@@ -1,4 +1,10 @@
-import "dotenv/config";
+import dotenv from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Always read server/.env, whatever folder the server is started from (start-lan.cmd runs from
+// the repo root, npm scripts from server/). Variables already set in the environment win.
+dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.env") });
 
 // Tolerate common copy-paste mistakes in MONGO_URI (e.g. in the Vercel dashboard):
 // surrounding whitespace/quotes, a pasted "MONGODB_URI=" prefix, and special

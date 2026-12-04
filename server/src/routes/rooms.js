@@ -138,7 +138,7 @@ r.post("/block", allow(...FRONT), ah(async (req, res) => {
     const occupied = list.filter((x) => x.status === "Occupied");
     if (occupied.length) throw conflict(`Cannot block occupied room(s): ${occupied.map((x) => x.number).join(", ")}`);
     const clashes = await Reservation.find({ room: { $in: input.roomIds }, status: { $in: ACTIVE_RES_STATUSES }, checkIn: { $lte: input.to }, checkOut: { $gt: input.from } }).populate("room", "number").lean();
-    if (clashes.length && !req.body.force) throw conflict(`Bookings exist in this period: ${clashes.map((c) => `${c.room.number} (${c.guestName})`).join(", ")}. Move them first.`);
+    if (clashes.length) throw conflict(`Bookings exist in this period: ${clashes.map((c) => `${c.room.number} (${c.guestName})`).join(", ")}. Move them first.`);
     for (const room of list) {
       room.setStatus("Blocked", req.user.name, input.reason);
       room.block = { reason: input.reason, from: input.from, to: input.to, by: req.user.name };
